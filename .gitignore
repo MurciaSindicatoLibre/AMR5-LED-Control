@@ -1,0 +1,13 @@
+Original/
+*.exe
+*.dll
+*.sys
+*.log
+*.old
+*.settings
+*.language
+*.zip
+*.pdb
+bin/
+obj/
+dist/

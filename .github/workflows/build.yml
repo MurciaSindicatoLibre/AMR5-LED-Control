@@ -1,0 +1,61 @@
+name: Build Windows executable
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile .NET Framework executable
+        shell: cmd
+        run: call COMPILAR_AMR5.cmd /force
+      - name: Assemble public build (no vendor files)
+        shell: pwsh
+        run: |
+          if (Test-Path Original) { throw 'Vendor directory must not be in the public repository.' }
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item -Path AMR5_LED_Control_11.exe,AMR5_LED_Control.cs,AMR5.ico,app.manifest,GENERAR_EXE.cmd,README.md,README.es.md,LICENSE.txt,THIRD_PARTY_NOTICES.md,TESTING.md,VENDOR_SHA256.txt,INSTALAR_AMR5.cmd,DESINSTALAR_AMR5.cmd,AUTOCOMPROBACION.cmd,ABRIR_AMR5.cmd,COMPILAR_AMR5.cmd -Destination dist
+          $hash = (Get-FileHash dist/AMR5_LED_Control_11.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  AMR5_LED_Control_11.exe" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+      - name: Upload compilation log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: COMPILACION.log
+          if-no-files-found: warn
+      - name: Upload unsigned Windows executable and documentation
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMR5-LED-Control-1.1-Windows
+          path: dist/
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AMR5-LED-Control-1.1-Windows
+          path: dist
+      - name: Publish v1.1.0 once
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view v1.1.0 --repo $env:GH_REPO *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host 'Release already exists'; exit 0 }
+          Compress-Archive -Path dist/* -DestinationPath AMR5-LED-Control-1.1.0-Windows.zip
+          $hash = (Get-FileHash AMR5-LED-Control-1.1.0-Windows.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  AMR5-LED-Control-1.1.0-Windows.zip" | Set-Content -Encoding ascii SHA256SUMS.txt
+          gh release create v1.1.0 AMR5-LED-Control-1.1.0-Windows.zip SHA256SUMS.txt --repo $env:GH_REPO --target '${{ github.sha }}' --title 'AMR5 LED Control 1.1.0' --notes 'English and Spanish. Tested on the documented Ryzen 7 5800U configuration. Unsigned executable; original vendor files are not included. Read the README before use.'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
